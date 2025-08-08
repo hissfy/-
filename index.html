@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>全球重大事件追踪 (美化升级版)</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- LeafletJS for Interactive Map -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    
+    <!-- Font Awesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+
+    <style>
+        /* Custom Styles */
+        body {
+            font-family: 'Inter', 'Helvetica Neue', 'Arial', 'sans-serif';
+            overflow: hidden; /* Prevent body scroll */
+        }
+        #map {
+            height: 100%;
+            width: 100%;
+            background-color: #020617; /* bg-slate-950 */
+        }
+        /* Custom scrollbar for news list */
+        #news-list::-webkit-scrollbar {
+            width: 8px;
+        }
+        #news-list::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        #news-list::-webkit-scrollbar-thumb {
+            background-color: #475569; /* bg-slate-600 */
+            border-radius: 10px;
+        }
+        #news-list::-webkit-scrollbar-thumb:hover {
+            background-color: #64748b; /* bg-slate-500 */
+        }
+
+        /* Modal styles */
+        .modal-overlay {
+            transition: opacity 0.3s ease;
+        }
+        .modal-container {
+            transition: all 0.3s ease;
+        }
+
+        /* Active card style */
+        .news-card.active {
+            background-color: #1e293b; /* bg-slate-800 */
+            border-left-color: #38bdf8; /* border-sky-400 */
+            transform: scale(1.02);
+        }
+        .news-icon {
+            color: #38bdf8; /* text-sky-400 */
+            font-size: 24px;
+            text-shadow: 0 0 10px rgba(56, 189, 248, 0.8);
+        }
+        .leaflet-popup-content-wrapper, .leaflet-popup-tip {
+            background: #1e293b; /* bg-slate-800 */
+            color: #e2e8f0; /* text-slate-200 */
+            border: 1px solid #334155; /* border-slate-700 */
+            box-shadow: 0 4px 20px rgba(0,0,0,0.4);
+        }
+        
+        /* New item animation */
+        @keyframes slide-in {
+            from {
+                opacity: 0;
+                transform: translateX(-20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+        .new-item {
+            animation: slide-in 0.5s ease-out forwards;
+        }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-200">
+
+    <div class="flex flex-col h-screen">
+        <!-- Header -->
+        <header class="bg-slate-900/70 backdrop-blur-sm shadow-md p-4 z-20 flex-shrink-0 border-b border-slate-700/50">
+            <h1 class="text-xl md:text-2xl font-bold text-center text-white">
+                <i class="fas fa-satellite-dish mr-2 text-sky-400"></i>全球重大事件追踪
+            </h1>
+            <p id="header-subtitle" class="text-center text-sm text-slate-400 mt-1">由 Gemini AI 筛选呈现</p>
+        </header>
+
+        <!-- Main Content: Changed to flex-row for side-by-side layout on desktop -->
+        <div class="flex-grow flex flex-col-reverse md:flex-row overflow-hidden">
+            
+            <!-- Map Panel -->
+            <div class="flex-grow h-full w-full" id="map-container">
+                <div id="map"></div>
+            </div>
+
+            <!-- News List Panel (on the right) -->
+            <div id="news-list-container" class="w-full md:w-2/5 lg:w-1/3 xl:w-1/4 h-1/3 md:h-full bg-slate-900/60 backdrop-blur-lg border-t-2 md:border-t-0 md:border-l-2 border-slate-700/50 flex flex-col shadow-2xl">
+                <div class="p-3 border-b border-slate-700/50 flex justify-between items-center flex-shrink-0">
+                    <div class="flex items-center space-x-2">
+                        <h2 class="text-lg font-semibold">重大事件列表</h2>
+                        <div id="refresh-status" class="text-xs text-slate-400"></div>
+                    </div>
+                    <button id="daily-briefing-btn" class="bg-sky-500 hover:bg-sky-600 text-white font-bold py-2 px-4 rounded-lg transition-all duration-300 text-sm flex items-center shadow-lg hover:shadow-sky-500/50">
+                        <i class="fas fa-wand-magic-sparkles mr-2"></i>生成简报
+                    </button>
+                </div>
+                <div id="news-list" class="flex-grow overflow-y-auto p-2">
+                    <!-- News cards will be injected here by JavaScript -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- AI Modal -->
+    <div id="ai-modal" class="modal-overlay fixed inset-0 bg-black bg-opacity-70 flex items-center justify-center p-4 z-50 opacity-0 pointer-events-none">
+        <div class="modal-container bg-slate-800 rounded-xl shadow-2xl w-full max-w-2xl max-h-[80vh] flex flex-col transform scale-95 border border-slate-700">
+            <div class="flex justify-between items-center p-4 border-b border-slate-700">
+                <h3 id="modal-title" class="text-xl font-bold text-white">AI 生成内容</h3>
+                <button id="modal-close-btn" class="text-slate-400 hover:text-white text-3xl leading-none">&times;</button>
+            </div>
+            <div id="modal-content" class="p-6 overflow-y-auto text-slate-300 leading-relaxed whitespace-pre-wrap">
+                <!-- AI generated content will appear here -->
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- DOM ELEMENTS ---
+        const mapElement = document.getElementById('map');
+        const newsList = document.getElementById('news-list');
+        const dailyBriefingBtn = document.getElementById('daily-briefing-btn');
+        const aiModal = document.getElementById('ai-modal');
+        const modalTitle = document.getElementById('modal-title');
+        const modalContent = document.getElementById('modal-content');
+        const modalCloseBtn = document.getElementById('modal-close-btn');
+        const headerSubtitle = document.getElementById('header-subtitle');
+        const refreshStatus = document.getElementById('refresh-status');
+
+        let currentArticles = [];
+        const markers = {}; // To store marker references, keyed by article GUID
+        const REFRESH_INTERVAL = 300000; // 5 minutes
+
+        // --- MAP INITIALIZATION ---
+        const map = L.map(mapElement, { zoomControl: false }).setView([25, 0], 2.5);
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+            subdomains: 'abcd',
+            maxZoom: 20
+        }).addTo(map);
+        L.control.zoom({ position: 'topright' }).addTo(map);
+        
+        const newsIcon = L.divIcon({
+            className: 'custom-div-icon',
+            html: `<div class="news-icon"><i class="fas fa-map-pin"></i></div>`,
+            iconSize: [24, 24],
+            iconAnchor: [12, 24],
+            popupAnchor: [0, -24]
+        });
+
+        // --- GEMINI API ---
+        async function callGemini(prompt) {
+            const apiKey = ""; // Handled by environment
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+            const payload = { contents: [{ role: "user", parts: [{ text: prompt }] }] };
+
+            try {
+                const response = await fetch(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                if (!response.ok) throw new Error(`API call failed: ${response.status}`);
+                const result = await response.json();
+                if (result.candidates?.[0]?.content?.parts?.[0]?.text) {
+                    return result.candidates[0].content.parts[0].text;
+                }
+                throw new Error('Invalid Gemini response.');
+            } catch (error) {
+                console.error('Gemini API call error:', error);
+                return null; // Return null on error to be handled by the caller
+            }
+        }
+
+        // --- UI & LOGIC ---
+        function updateRefreshStatus(isRefreshing) {
+            if (isRefreshing) {
+                refreshStatus.innerHTML = `<i class="fas fa-sync fa-spin"></i>`;
+            } else {
+                const now = new Date();
+                const timeString = now.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+                refreshStatus.innerHTML = `最后更新于 ${timeString}`;
+            }
+        }
+        
+        // FIX: Added the missing clearMarkers function definition
+        function clearMarkers() {
+            Object.values(markers).forEach(marker => map.removeLayer(marker));
+        }
+
+        function createArticleCard(article, index) {
+            const hasLocation = article.lat && article.lon;
+            const card = document.createElement('div');
+            card.id = `card-${article.guid}`;
+            card.className = `news-card p-3 mb-2 bg-slate-800/70 rounded-lg shadow-md border-l-4 border-slate-700 transition-all duration-300 ${hasLocation ? 'cursor-pointer hover:bg-slate-700/90 hover:border-sky-500' : 'cursor-default'}`;
+            
+            const tempDiv = document.createElement('div');
+            tempDiv.innerHTML = article.description;
+            article.cleanDescription = (tempDiv.textContent || tempDiv.innerText || "").split('[...]')[0];
+
+            card.innerHTML = `
+                <div class="flex items-start space-x-4">
+                    <img src="${article.thumbnail}" alt="News Image" class="w-24 h-16 object-cover rounded-md flex-shrink-0 border border-slate-700" onerror="this.style.display='none';">
+                    <div class="flex-grow">
+                        <h3 class="font-bold text-md text-slate-100 mb-1 leading-tight">${article.title}</h3>
+                        <p class="text-sm text-slate-400 mb-2 hidden md:block" data-index="${index}">${article.cleanDescription.substring(0, 100)}...</p>
+                        <div class="flex justify-between items-center text-xs">
+                            <span class="text-slate-500">${article.author} - ${new Date(article.pubDate).toLocaleDateString()}</span>
+                            <div class="flex items-center space-x-2">
+                                <button class="ai-summary-btn bg-slate-700 hover:bg-slate-600 text-slate-200 font-semibold py-1 px-2 rounded-md text-xs transition-colors" data-index="${index}">AI摘要</button>
+                                <a href="${article.link}" target="_blank" rel="noopener noreferrer" class="text-sky-400 hover:text-sky-300 font-semibold">阅读原文 &rarr;</a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+            
+            if (hasLocation) {
+                const marker = L.marker([article.lat, article.lon], { icon: newsIcon }).addTo(map);
+                marker.bindPopup(`<b>${article.title}</b>`);
+                marker.on('click', () => selectArticle(article.guid));
+                markers[article.guid] = marker;
+            }
+            return card;
+        }
+
+        function populateNewsList(articles) {
+            newsList.innerHTML = '';
+            clearMarkers();
+            currentArticles = articles.filter(a => a.title);
+
+            if (currentArticles.length === 0) {
+                newsList.innerHTML = `<div class="p-4 text-center text-slate-400">目前没有筛选出全球性重大事件。</div>`;
+                return;
+            }
+
+            currentArticles.forEach((article, index) => {
+                const card = createArticleCard(article, index);
+                newsList.appendChild(card);
+            });
+        }
+        
+        function selectArticle(guid) {
+            const marker = markers[guid];
+            if (marker) {
+                map.flyTo(marker.getLatLng(), 6, { animate: true, duration: 1 });
+                marker.openPopup();
+            }
+
+            document.querySelectorAll('.news-card').forEach(c => c.classList.remove('active'));
+            const card = document.getElementById(`card-${guid}`);
+            if (card) {
+                card.classList.add('active');
+                card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+        }
+
+        // --- MODAL ---
+        function showModal(title, content) {
+            modalTitle.textContent = title;
+            modalContent.innerHTML = content;
+            aiModal.classList.remove('opacity-0', 'pointer-events-none');
+            aiModal.querySelector('.modal-container').classList.remove('scale-95');
+        }
+
+        function hideModal() {
+            aiModal.classList.add('opacity-0', 'pointer-events-none');
+            aiModal.querySelector('.modal-container').classList.add('scale-95');
+        }
+
+        modalCloseBtn.addEventListener('click', hideModal);
+        aiModal.addEventListener('click', (e) => { if (e.target === aiModal) hideModal(); });
+
+        // --- EVENT HANDLERS ---
+        dailyBriefingBtn.addEventListener('click', async () => {
+            if (currentArticles.length === 0) {
+                showModal('事件简报', '没有可供摘要的重大事件。');
+                return;
+            }
+            showModal('生成事件简报...', '<div class="flex justify-center items-center h-32"><i class="fas fa-spinner fa-spin text-3xl text-sky-400"></i></div>');
+            dailyBriefingBtn.disabled = true;
+            const titles = currentArticles.map(a => `- ${a.title}`).join('\n');
+            const prompt = `你是一名资深的新闻编辑。请根据以下今天发生的全球重大事件标题列表，生成一份简洁、专业、引人入胜的每日新闻简报，总结最重要的几个看点。请用中文回答。\n\n事件标题列表:\n${titles}`;
+            const briefing = await callGemini(prompt);
+            modalContent.textContent = briefing || '抱歉，无法生成简报。';
+            dailyBriefingBtn.disabled = false;
+        });
+
+        newsList.addEventListener('click', async (e) => {
+            const card = e.target.closest('.news-card');
+            if (card) {
+                const guid = card.id.replace('card-', '');
+                const article = currentArticles.find(a => a.guid === guid);
+
+                if (e.target.classList.contains('ai-summary-btn')) {
+                    e.stopPropagation();
+                    const button = e.target;
+                    const articleIndex = Array.from(newsList.children).indexOf(card);
+                    const targetArticle = currentArticles[articleIndex];
+                    const descriptionP = card.querySelector(`p[data-index]`);
+                    if (!targetArticle || !descriptionP) return;
+
+                    button.disabled = true;
+                    descriptionP.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 正在生成AI摘要...';
+                    const prompt = `你是一名新闻分析师。请根据以下新闻标题和简介，生成一个更详细、更具洞察力的摘要，解释事件的背景和潜在影响。请用中文回答。\n\n标题: ${targetArticle.title}\n简介: ${targetArticle.cleanDescription}`;
+                    const summary = await callGemini(prompt);
+                    descriptionP.innerHTML = summary ? `<strong class="text-sky-300">🤖 AI 摘要:</strong> ${summary}` : '<span class="text-red-400">摘要生成失败。</span>';
+                    button.remove();
+                } else if (article && article.lat && article.lon) {
+                    selectArticle(guid);
+                }
+            }
+        });
+        
+        // --- NEWS FETCH & GEO-ANALYSIS ---
+        async function filterMajorEvents(allArticles) {
+            const prompt = `你是一名专业的国际新闻编辑。从以下新闻文章列表中，请只挑选出那些真正属于“全球性重大事件”的新闻。一个“全球性重大事件”指的是那些具有广泛国际影响、涉及多个主要国家，或对全球经济、政治格局有显著冲击的事件。请以JSON数组的格式返回你挑选出的文章，数组中的每个对象都应包含原文中的 "guid", "title", "description" 字段。\n\n文章列表如下：\n${JSON.stringify(allArticles.map(a => ({guid: a.guid, title: a.title, description: a.description})))}`;
+
+            try {
+                const responseText = await callGemini(prompt);
+                if (!responseText || !responseText.trim().startsWith('[')) {
+                    console.warn("AI筛选失败，返回的不是有效的JSON数组。将显示所有新闻。");
+                    return allArticles;
+                }
+                const jsonString = responseText.replace(/```json/g, '').replace(/```/g, '').trim();
+                const selectedArticlesInfo = JSON.parse(jsonString);
+                const selectedGuids = new Set(selectedArticlesInfo.map(a => a.guid));
+                return allArticles.filter(a => selectedGuids.has(a.guid));
+            } catch (error) {
+                console.error("使用AI筛选文章时出错:", error);
+                return allArticles;
+            }
+        }
+
+        async function getGeoForArticle(article) {
+            const prompt = `你是一位精通地理位置的AI。你的唯一任务是分析新闻标题，并以纯粹的JSON格式返回最相关的地理坐标。不要添加任何解释或多余的文本。标题是：'${article.title}'。你的输出必须是以下JSON格式之一：{"location": "城市名或国家名", "lat": 纬度, "lon": 经度} 或 {"location": null, "lat": null, "lon": null}。`;
+            try {
+                const responseText = await callGemini(prompt);
+                if (!responseText || !responseText.trim().startsWith('{')) {
+                    console.warn(`无法确定地点: "${article.title}"。AI响应不是有效的JSON。`);
+                    return article;
+                }
+                const jsonString = responseText.replace(/```json/g, '').replace(/```/g, '').trim();
+                const geoData = JSON.parse(jsonString);
+                if (geoData.location && geoData.lat && geoData.lon) {
+                    return { ...article, ...geoData };
+                }
+            } catch (error) {
+                console.error(`地理位置解析失败: "${article.title}":`, error);
+            }
+            return article;
+        }
+
+        async function fetchNews(isInitialLoad = false) {
+            if (isInitialLoad) {
+                newsList.innerHTML = '<div class="p-4 text-center"><i class="fas fa-spinner fa-spin text-2xl text-sky-400"></i><p class="mt-2">正在加载全球头条...</p></div>';
+            }
+            updateRefreshStatus(true);
+            
+            const rssFeedUrl = encodeURIComponent("https://news.google.com/rss?hl=zh-CN&gl=CN&ceid=CN:zh-Hans");
+            const apiUrl = `https://api.rss2json.com/v1/api.json?rss_url=${rssFeedUrl}`;
+            
+            try {
+                const response = await fetch(apiUrl);
+                if (!response.ok) throw new Error(`RSS 服务错误! 状态: ${response.status}`);
+                const data = await response.json();
+                if (data.status !== 'ok') throw new Error(`RSS 服务返回错误: ${data.message}`);
+                
+                const existingGuids = new Set(currentArticles.map(a => a.guid));
+                const newRawArticles = data.items.filter(item => !existingGuids.has(item.guid));
+
+                if (newRawArticles.length === 0) {
+                    console.log("没有新事件。");
+                    updateRefreshStatus(false);
+                    return;
+                }
+
+                if (isInitialLoad) headerSubtitle.textContent = 'AI 正在筛选全球重大事件...';
+                const majorEventArticles = await filterMajorEvents(newRawArticles);
+
+                if (isInitialLoad) headerSubtitle.textContent = '正在分析事件地理位置...';
+                const articlesWithGeo = [];
+                for (const article of majorEventArticles) {
+                    const processedArticle = await getGeoForArticle(article);
+                    articlesWithGeo.push(processedArticle);
+                }
+
+                if (isInitialLoad) {
+                    populateNewsList(articlesWithGeo);
+                } else {
+                    currentArticles.unshift(...articlesWithGeo);
+                    articlesWithGeo.reverse().forEach(article => {
+                         const card = createArticleCard(article, currentArticles.indexOf(article));
+                         card.classList.add('new-item');
+                         newsList.prepend(card);
+                    });
+                }
+                
+                headerSubtitle.textContent = '由 Gemini AI 筛选呈现';
+
+            } catch (error) {
+                console.error("无法获取新闻:", error);
+                if (isInitialLoad) {
+                    newsList.innerHTML = `<div class="p-4 text-red-400">加载新闻失败。错误信息: ${error.message}</div>`;
+                }
+            } finally {
+                updateRefreshStatus(false);
+            }
+        }
+
+        // --- INITIALIZE ---
+        fetchNews(true).then(() => {
+            setInterval(() => fetchNews(false), REFRESH_INTERVAL);
+        });
+
+    </script>
+</body>
+</html>
